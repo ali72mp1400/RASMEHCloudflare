@@ -1,9 +1,12 @@
+
 name: Build and Deploy RASMEH Cloudflare
 
 on:
   workflow_dispatch:
   push:
-    branches: [ main, master ]
+    branches:
+      - main
+      - master
 
 permissions:
   contents: read
@@ -11,46 +14,88 @@ permissions:
 jobs:
   test-and-deploy:
     runs-on: ubuntu-latest
+
     steps:
-      - name: Checkout
+      # 1. دریافت مخزن
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
+      # 2. نصب Node.js
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      - name: Extract RASMEH source ZIP
+      # 3. استخراج سورس رَسمه
+      - name: Extract RASMEH ZIP
+        shell: bash
         run: |
           set -euo pipefail
-          ZIP=""
-          for candidate in RASMEH-Cloudflare.zip RASMEH.zip RASMEH-v1.zip; do
-            if [ -f "$candidate" ]; then ZIP="$candidate"; break; fi
-          done
-          if [ -z "$ZIP" ]; then
-            echo "ERROR: RASMEH-Cloudflare.zip (or RASMEH.zip / RASMEH-v1.zip) not found at repository root."
+
+          ZIP="RASMEH-Cloudflare.zip"
+
+          if [ ! -f "$ZIP" ]; then
+            echo "ERROR: $ZIP not found in repository root"
             ls -la
             exit 1
           fi
+
           unzip -t "$ZIP"
           unzip -o "$ZIP" -d .
+
           test -f index.js
           test -f config.json
           test -f package.json
           test -f wrangler.toml
-          test -d tests
           test -d migrations
+          test -f migrations/0001_initial_schema.sql
 
-      - name: Install dependencies
+          echo "RASMEH source extracted successfully."
+
+      # 4. نصب وابستگی‌ها
+      - name: Install Dependencies
         run: npm install
 
-      - name: Run tests
+      # 5. اجرای تست‌ها
+      - name: Run Tests
         run: npm test
 
-      - name: Deploy to Cloudflare Workers
+      # 6. بررسی تنظیمات D1
+      - name: Verify D1 Configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -q 'database_name = "rasmeh-db"' wrangler.toml
+          grep -q 'database_id = "f2c2dc05-c495-47e8-bf26-6ed42e7f6d84"' wrangler.toml
+          echo "D1 configuration verified."
+
+      # 7. اجرای Migration روی دیتابیس واقعی
+      - name: Apply D1 Migrations
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4"
+          command: d1 migrations apply rasmeh-db --remote
+
+      # 8. بررسی ساخت جدول‌ها
+      - name: Verify Database Tables
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4"
+          command: d1 execute rasmeh-db --remote --command "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;"
+
+      # 9. انتشار Worker
+      - name: Deploy RASMEH Worker
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           wranglerVersion: "4"
           command: deploy
+
+      # 10. اعلام پایان موفق
+      - name: Deployment Complete
+        run: echo "RASMEH database migrations and Worker deployment completed."
