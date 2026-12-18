@@ -52,6 +52,13 @@ jobs:
 
           echo "RASMEH source extracted successfully."
 
+      # Apply reviewed source overlay without replacing the original ZIP.
+      - name: Apply safe snapshot sync overlay
+        run: |
+          set -euo pipefail
+          node worker-overlay/patch.mjs
+          test -f migrations/0005_app_state_snapshot.sql
+
       # 4. نصب وابستگی‌ها
       - name: Install Dependencies
         run: npm install
