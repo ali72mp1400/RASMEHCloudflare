@@ -1,0 +1,32 @@
+name: Export Cloudflare source for internal inspection
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/export-source-inspection.yml'
+      - 'RASMEH-Cloudflare.zip'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate and extract Worker source
+        run: |
+          set -euo pipefail
+          unzip -t RASMEH-Cloudflare.zip
+          mkdir source
+          unzip -q RASMEH-Cloudflare.zip -d source
+          test -s source/index.js
+          test -s source/package.json
+          test -s source/wrangler.toml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rasmeh-cloudflare-source-inspection
+          path: source/
+          retention-days: 2
